@@ -3,6 +3,13 @@
 Partage de fiches de lecture, de citations et de conseils (carnet de route), réservé aux membres.
 Node.js 22 · Express · SQLite (better-sqlite3) · PDFKit · Nginx · systemd.
 
+## Documentation
+
+- [Déploiement sur Raspberry Pi 4 + Cloudflare Tunnel](docs/DEPLOIEMENT-RASPBERRY-PI.md)
+- Sauvegarde complète (base + fichiers déposés + .env) : `sudo bash scripts/sauvegarde.sh`
+- Restauration sur une nouvelle machine : `sudo bash scripts/restauration.sh fichier.tgz`
+- Installation sans Nginx (Pi derrière Cloudflare Tunnel) : `sudo NGINX=0 bash deploy/install.sh`
+
 ## Installation sur le VPS (Debian 12/13)
 
 Depuis ton poste :
@@ -68,12 +75,7 @@ dépendances seulement si elles ont changé, redémarre le service et vérifie q
 ni à Nginx, ni au certificat HTTPS, ni à `.env`, ni à `data/`. En cas d'échec, il affiche les journaux
 et la commande de retour à la version précédente.
 
-Sauvegarde (base + fichiers) :
-
-```bash
-sudo -u cabinet sqlite3 /opt/cabinet-lecture/data/cabinet.db ".backup /opt/cabinet-lecture/data/sauvegarde.db"
-sudo tar czf ~/cabinet-$(date +%F).tgz -C /opt/cabinet-lecture data
-```
+Sauvegarde (base + fichiers + .env) : `sudo bash scripts/sauvegarde.sh`
 
 ## Passage en HTTPS (plus tard)
 

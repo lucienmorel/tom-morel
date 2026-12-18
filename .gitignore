@@ -1,4 +1,22 @@
+# Dépendances (réinstallées par npm ci)
 node_modules/
-data/
+
+# Configuration locale : ne jamais versionner
 .env
-*.log
+.env.*
+!.env.example
+
+# Données : base SQLite, fichiers déposés, sauvegardes
+data/
+*.db
+*.db-shm
+*.db-wal
+*.tgz
+sauvegardes/
+
+# Divers
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

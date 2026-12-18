@@ -1,18 +1,25 @@
 #!/usr/bin/env bash
 # Installation / mise à jour sur Debian 12 ou 13.
-# Usage (en root, depuis le dossier décompressé) :  bash deploy/install.sh [identifiant_admin]
+# Usage (en root, depuis le dossier du dépôt) :  bash deploy/install.sh [identifiant_admin]
+#
+#   VPS (Nginx en façade, port 80)        : sudo bash deploy/install.sh
+#   Raspberry Pi + Cloudflare Tunnel      : sudo NGINX=0 bash deploy/install.sh
+#     (le tunnel parle directement à Node sur 127.0.0.1:3000, aucun port ouvert)
 set -euo pipefail
 
 APP_DIR=/opt/cabinet-lecture
 APP_USER=cabinet
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 ADMIN="${1:-}"
+NGINX="${NGINX:-1}"
 
 [ "$(id -u)" -eq 0 ] || { echo "À lancer en root : sudo bash deploy/install.sh"; exit 1; }
 
 echo "==> Paquets système"
 apt-get update -qq
-apt-get install -y -qq curl ca-certificates nginx build-essential python3 sqlite3 >/dev/null
+PKGS="curl ca-certificates build-essential python3 sqlite3"
+[ "$NGINX" = "1" ] && PKGS="$PKGS nginx"
+apt-get install -y -qq $PKGS >/dev/null
 
 if ! command -v node >/dev/null || [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 20 ]; then
   echo "==> Node.js 22 (NodeSource)"
@@ -26,7 +33,7 @@ id "$APP_USER" >/dev/null 2>&1 || useradd --system --home "$APP_DIR" --shell /us
 mkdir -p "$APP_DIR/data"
 if [ "$SRC" != "$APP_DIR" ]; then
   # Copie du code ; data/ et .env existants sont conservés
-  tar -C "$SRC" --exclude=./node_modules --exclude=./data --exclude=./.env -cf - . | tar -C "$APP_DIR" -xf -
+  tar -C "$SRC" --exclude=./node_modules --exclude=./data --exclude=./.env --exclude=./.git -cf - . | tar -C "$APP_DIR" -xf -
 fi
 [ -f "$APP_DIR/.env" ] || cp "$APP_DIR/.env.example" "$APP_DIR/.env"
 chown -R "$APP_USER:$APP_USER" "$APP_DIR"
@@ -43,6 +50,7 @@ systemctl daemon-reload
 systemctl enable cabinet-lecture >/dev/null
 systemctl restart cabinet-lecture
 
+if [ "$NGINX" = "1" ]; then
 echo "==> Nginx"
 # La configuration existante n'est jamais écrasée (elle contient le HTTPS posé par certbot).
 # Pour forcer la réinstallation de la version HTTP d'origine : FORCE_NGINX=1 bash deploy/install.sh
@@ -55,6 +63,9 @@ if [ ! -f /etc/nginx/sites-available/cabinet-lecture ] || [ "${FORCE_NGINX:-0}" 
 else
   echo "    Configuration existante conservée."
 fi
+else
+  echo "==> Nginx ignoré (NGINX=0) : le site écoute sur 127.0.0.1:3000 pour cloudflared"
+fi
 
 if [ -n "$ADMIN" ]; then
   echo "==> Compte administrateur"
@@ -64,4 +75,4 @@ fi
 sleep 1
 systemctl is-active --quiet cabinet-lecture && echo "==> Service actif." || { echo "Le service ne démarre pas :"; journalctl -u cabinet-lecture -n 30 --no-pager; exit 1; }
 IP=$(hostname -I | awk '{print $1}')
-echo "Site disponible sur http://$IP/"
+if [ "$NGINX" = "1" ]; then echo "Site disponible sur http://$IP/"; else echo "Site local : http://127.0.0.1:3000/ (public via Cloudflare Tunnel)"; fi

@@ -1,0 +1,8 @@
+# Fins de ligne Unix partout, même si le dépôt est cloné sous Windows
+# (sinon les scripts .sh plantent sur le serveur avec « $'\r': command not found »)
+* text=auto eol=lf
+*.woff  binary
+*.woff2 binary
+*.png   binary
+*.jpg   binary
+*.pdf   binary
