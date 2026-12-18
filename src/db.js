@@ -98,10 +98,74 @@ if (!db.prepare('PRAGMA table_info(books)').all().some(c => c.name === 'essentia
   db.exec('ALTER TABLE books ADD COLUMN essential INTEGER NOT NULL DEFAULT 0');
 }
 
+// Partage de codes : suspension, exemption, remise à zéro des positions de référence
+const userCols = db.prepare('PRAGMA table_info(users)').all().map(c => c.name);
+if (!userCols.includes('suspended_at')) db.exec('ALTER TABLE users ADD COLUMN suspended_at TEXT');
+if (!userCols.includes('suspended_reason')) db.exec('ALTER TABLE users ADD COLUMN suspended_reason TEXT');
+if (!userCols.includes('geo_exempt')) db.exec('ALTER TABLE users ADD COLUMN geo_exempt INTEGER NOT NULL DEFAULT 0');
+if (!userCols.includes('geo_reset_at')) db.exec('ALTER TABLE users ADD COLUMN geo_reset_at INTEGER NOT NULL DEFAULT 0');
+
+db.exec(`
+-- Adresses IP (ou préfixe /64 en IPv6) vues pour chaque compte, avec leur position estimée
+CREATE TABLE IF NOT EXISTS user_ips (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  net TEXT NOT NULL,
+  ip TEXT NOT NULL,
+  country TEXT,
+  city TEXT,
+  lat REAL,
+  lon REAL,
+  first_seen INTEGER NOT NULL,
+  last_seen INTEGER NOT NULL,
+  hits INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (user_id, net)
+);
+CREATE INDEX IF NOT EXISTS idx_user_ips_seen ON user_ips(user_id, last_seen);
+-- Connexions réussies (identifiant + code)
+CREATE TABLE IF NOT EXISTS logins (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  at INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  ip TEXT NOT NULL,
+  place TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_logins_day ON logins(day);
+CREATE INDEX IF NOT EXISTS idx_logins_user ON logins(user_id, at);
+-- Déplacements impossibles détectés
+CREATE TABLE IF NOT EXISTS geo_alerts (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  at INTEGER NOT NULL,
+  from_ip TEXT, from_place TEXT, from_at INTEGER,
+  to_ip TEXT, to_place TEXT,
+  km INTEGER NOT NULL,
+  minutes INTEGER NOT NULL,
+  action TEXT NOT NULL,
+  resolved_at INTEGER,
+  resolved_by TEXT
+);
+-- Pages vues : un compteur par jour, par membre et par page
+CREATE TABLE IF NOT EXISTS visits (
+  day TEXT NOT NULL,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  path TEXT NOT NULL,
+  n INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, user_id, path)
+);
+CREATE INDEX IF NOT EXISTS idx_visits_user ON visits(user_id, day);
+`);
+
 // Purge des sessions expirées au démarrage puis toutes les heures
 // et des couvertures provisoires (recherches ISBN non suivies d'un enregistrement) de plus de 24 h
 const purge = () => {
   db.prepare('DELETE FROM sessions WHERE expires < ?').run(Date.now());
+  // Adresses IP = données personnelles : conservées 90 jours. Pages vues (sans IP) : 13 mois.
+  const ipLimit = Date.now() - 90 * 86400 * 1000;
+  db.prepare('DELETE FROM user_ips WHERE last_seen < ?').run(ipLimit);
+  db.prepare('DELETE FROM logins WHERE at < ?').run(ipLimit);
+  db.prepare('DELETE FROM geo_alerts WHERE resolved_at IS NOT NULL AND at < ?').run(Date.now() - 365 * 86400 * 1000);
+  db.prepare("DELETE FROM visits WHERE day < date('now', '-400 days')").run();
   const limit = Date.now() - 24 * 3600 * 1000;
   for (const f of fs.readdirSync(TMP_DIR)) {
     const p = path.join(TMP_DIR, f);

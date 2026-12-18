@@ -72,7 +72,7 @@ function loadSession(req, res, next) {
     const row = db.prepare(`
       SELECT s.token, s.csrf, s.flash, s.expires, u.id, u.username, u.is_admin
       FROM sessions s JOIN users u ON u.id = s.user_id
-      WHERE s.token = ? AND s.expires > ?`).get(token, Date.now());
+      WHERE s.token = ? AND s.expires > ? AND u.suspended_at IS NULL`).get(token, Date.now());
     if (row) {
       req.session = { token: row.token, csrf: row.csrf, flash: row.flash };
       req.user = { id: row.id, username: row.username, is_admin: !!row.is_admin };

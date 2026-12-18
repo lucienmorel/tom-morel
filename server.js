@@ -12,6 +12,8 @@ const pdf = require('./src/pdf');
 const ol = require('./src/openlibrary');
 const R = require('./src/rule');
 const T = require('./src/texts');
+const G = require('./src/geo');
+const S = require('./src/visits');
 const { toArr, clean, frCompare, contentDisposition, slug } = require('./src/util');
 
 const app = express();
@@ -51,6 +53,21 @@ app.get('/favicon.svg', (req, res) => {
 app.use('/static', express.static(path.join(__dirname, 'public'), { maxAge: '7d' }));
 app.use(express.urlencoded({ extended: false, limit: '300kb' }));
 app.use(A.loadSession);
+
+const SUSPENDED_MSG = 'Ce compte est suspendu : il a été utilisé depuis deux endroits trop éloignés pour un même membre. Un administrateur doit le revalider.';
+
+// Partage de codes : position de chaque visite, suspension en cas de déplacement impossible
+app.use((req, res, next) => {
+  if (!req.user || req.path.startsWith('/static')) return next();
+  let r = {};
+  try { r = G.track(req, req.user.id); } catch (err) { console.warn('Géolocalisation :', err.message); }
+  if (!r.suspended) return next();
+  req.session = null;
+  req.user = null;
+  res.setHeader('Set-Cookie', 'sid=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+  render(req, res, 'Compte suspendu', V.message('Compte suspendu', SUSPENDED_MSG), null, 403);
+});
+app.use(S.middleware);
 
 /* ---------- Helpers ---------- */
 
@@ -143,6 +160,15 @@ app.post('/connexion', (req, res) => {
     return render(req, res, 'Connexion', V.login({ error: 'Identifiant ou code incorrect.', username, suite }), null, 401);
   }
   A.loginSucceeded(ip);
+  if (user.suspended_at) {
+    return render(req, res, 'Connexion', V.login({ error: SUSPENDED_MSG, username, suite }), null, 403);
+  }
+  let r = {};
+  try { r = G.track(req, user.id, { force: true }); } catch (err) { console.warn('Géolocalisation :', err.message); }
+  if (r.suspended) return render(req, res, 'Connexion', V.login({ error: SUSPENDED_MSG, username, suite }), null, 403);
+  const gip = G.clientIp(req);
+  const gloc = G.locate(req, gip);
+  S.login(user.id, gip, gloc ? G.placeLabel(gloc) : null);
   A.createSession(res, user.id);
   res.redirect(suite);
 });
@@ -595,7 +621,69 @@ adminRouter.get('/', (req, res) => {
   const themes = db.prepare(`SELECT t.id, t.name, COUNT(b.id) n FROM themes t LEFT JOIN books b ON b.theme_id = t.id GROUP BY t.id`).all()
     .sort((a, b) => frCompare(a.name, b.name));
   const books = db.prepare(`${BOOK_SELECT} ORDER BY b.created_at DESC, b.id DESC`).all();
-  render(req, res, 'Administration', V.admin({ users, themes, books, csrf: req.session.csrf, me: req.user }), 'admin');
+  const alerts = db.prepare(`SELECT a.*, u.username FROM geo_alerts a JOIN users u ON u.id = a.user_id
+    WHERE a.resolved_at IS NULL ORDER BY a.at DESC`).all();
+  render(req, res, 'Administration', V.admin({ users, themes, books, alerts, geo: G.status(), csrf: req.session.csrf, me: req.user }), 'admin');
+});
+
+adminRouter.get('/statistiques', (req, res) => {
+  const days = req.query.jours === '90' ? 90 : req.query.jours === '7' ? 7 : 30;
+  render(req, res, 'Statistiques de visites', V.adminStats(S.stats(days)), 'admin');
+});
+
+adminRouter.get('/comptes/:uid', (req, res) => {
+  if (!/^\d+$/.test(req.params.uid)) return notFound(req, res);
+  const u = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.uid);
+  if (!u) return notFound(req, res);
+  render(req, res, u.username, V.adminUser({
+    u,
+    ips: db.prepare('SELECT * FROM user_ips WHERE user_id = ? ORDER BY last_seen DESC LIMIT 50').all(u.id),
+    logins: db.prepare('SELECT * FROM logins WHERE user_id = ? ORDER BY at DESC LIMIT 30').all(u.id),
+    alerts: db.prepare('SELECT * FROM geo_alerts WHERE user_id = ? ORDER BY at DESC LIMIT 30').all(u.id),
+    places: db.prepare('SELECT label FROM user_places_ok WHERE user_id = ?').all(u.id).map(r => r.label),
+    geo: G.status(),
+    csrf: req.session.csrf, me: req.user,
+  }), 'admin');
+});
+
+const backTo = (req, uid) => (/\/admin\/comptes\/\d+/.test(req.get('referer') || '') ? `/admin/comptes/${uid}` : '/admin');
+
+adminRouter.post('/comptes/:uid/revalider', A.csrfCheck, (req, res) => {
+  const u = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.uid);
+  if (!u) return notFound(req, res);
+  G.revalidate(u.id, req.user.username, req.body.lieux === '1');
+  const msg = `Compte « ${u.username} » revalidé${req.body.lieux === '1' ? ' ; ces lieux ne déclencheront plus d’alerte pour ce membre' : ''}.`;
+  if (req.body.code === '1') {
+    // Partage avéré : nouveau code, l'ancien (connu de l'ami) ne fonctionne plus
+    const code = A.generateCode();
+    db.transaction(() => {
+      db.prepare('UPDATE users SET pass_hash = ? WHERE id = ?').run(A.hashPassword(code), u.id);
+      db.prepare('DELETE FROM sessions WHERE user_id = ? AND token != ?').run(u.id, req.session.token);
+    })();
+    A.setFlash(req, 'ok', `${msg} Nouveau code généré.`, { login: u.username, code });
+  } else {
+    A.setFlash(req, 'ok', msg);
+  }
+  res.redirect(backTo(req, u.id));
+});
+
+adminRouter.post('/comptes/:uid/suspendre', A.csrfCheck, (req, res) => {
+  const u = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.uid);
+  if (!u) return notFound(req, res);
+  if (u.id === req.user.id) { A.setFlash(req, 'err', 'Vous ne pouvez pas suspendre votre propre compte.'); return res.redirect(backTo(req, u.id)); }
+  G.suspendManually(u.id, req.user.username);
+  A.setFlash(req, 'ok', `Compte « ${u.username} » suspendu. Ses sessions ont été fermées.`);
+  res.redirect(backTo(req, u.id));
+});
+
+adminRouter.post('/comptes/:uid/exemption', A.csrfCheck, (req, res) => {
+  const u = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.uid);
+  if (!u) return notFound(req, res);
+  const on = req.body.exempt === '1' ? 1 : 0;
+  db.prepare('UPDATE users SET geo_exempt = ? WHERE id = ?').run(on, u.id);
+  A.setFlash(req, 'ok', on ? `« ${u.username} » ne sera plus suspendu automatiquement (les alertes restent visibles).`
+    : `« ${u.username} » est de nouveau soumis à la vérification.`);
+  res.redirect(backTo(req, u.id));
 });
 
 adminRouter.get('/regle', (req, res) => {

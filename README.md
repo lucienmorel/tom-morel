@@ -103,8 +103,43 @@ Sauvegarde (base + fichiers + .env) : `sudo bash scripts/sauvegarde.sh`
 - **À avoir lu dans sa vie** : case à cocher sur une fiche ; étiquette sur la fiche et filtre dans la bibliothèque.
 - **Descriptions des pages** : le texte en haut de chaque page est modifiable par les administrateurs
   (Administration → Descriptions des pages).
-- **Administration** : comptes (création, nouveau code, suppression), thèmes (renommer,
+- **Administration** : comptes (création, nouveau code, suppression, suspension), thèmes (renommer,
   fusionner, supprimer), modération des fiches.
+- **Statistiques de visites** (Administration → Statistiques) : pages vues et visiteurs par jour,
+  connexions, rubriques et fiches les plus consultées, activité de chaque membre (dont le nombre
+  de lieux et d’adresses IP d’où il se connecte).
+- **Partage des codes d’accès** : voir ci-dessous.
+
+## Partage des codes d’accès
+
+Si un même compte est vu à deux endroits trop éloignés pour avoir fait le trajet dans le temps
+écoulé (« déplacement impossible »), le compte est **suspendu** et toutes ses sessions sont
+fermées. Le membre voit « Compte suspendu » ; un administrateur le revalide depuis
+Administration → (clic sur l’identifiant). Il peut, au moment de revalider :
+
+- déclarer les deux lieux « normaux » pour ce membre (ils ne déclencheront plus d’alerte, ni
+  leurs environs à 150 km) : utile quand le téléphone d’un membre est localisé loin de chez lui ;
+- générer un nouveau code si le partage est avéré (l’ancien, connu de l’ami, ne marche plus).
+
+**Position** : estimée à partir de l’adresse IP de chaque visite.
+Sur le VPS : base gratuite DB-IP City Lite, téléchargée par `sudo bash scripts/geoip-maj.sh`
+(fait automatiquement par `MAJ.sh`, puis chaque mois par cron ; environ 130 Mo de mémoire).
+Sur le Raspberry Pi derrière Cloudflare : `GEO_CLOUDFLARE=1` dans `.env` (voir la doc du Pi).
+
+**Seuils** (modifiables dans `.env`, voir `.env.example`) : 100 km d’imprécision retirés à chaque
+position, aucune conclusion sous 300 km (après cette marge), et un trajet est jugé possible
+s’il laisse le temps de faire la distance à 800 km/h plus 1 h. Exemples : Paris–Lyon ou
+Paris–Bordeaux ne déclenchent jamais rien ; Paris–Marseille déclenche si les deux connexions
+sont à moins de 1 h 35 d’écart ; Paris–New York, à moins de 8 h.
+
+**Limites** : la géolocalisation IP est approximative (souvent la ville du fournisseur d’accès,
+surtout en 4G/5G). Deux personnes dans la même ville ou à moins de ~500 km ne sont pas
+détectées. Un VPN fait apparaître le membre ailleurs : exemptez-le (il reste signalé, jamais
+suspendu). Les administrateurs ne sont jamais suspendus automatiquement. Pour roder le
+dispositif sans suspendre personne : `GEO_MODE=alerte`.
+
+**Données** : les adresses IP et lieux sont conservés 90 jours, les compteurs de pages
+(sans IP) 13 mois.
 
 ## Sécurité
 

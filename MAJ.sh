@@ -66,6 +66,9 @@ if ! cmp -s "$APP_DIR/deploy/$SERVICE.service" "/etc/systemd/system/$SERVICE.ser
   systemctl daemon-reload
 fi
 
+echo "==> Géolocalisation (détection du partage des codes)"
+bash "$APP_DIR/scripts/geoip-maj.sh" --si-absente || echo "    (base non installée : la détection reste inactive, le site fonctionne normalement)"
+
 echo "==> Redémarrage"
 systemctl restart "$SERVICE"
 sleep 2

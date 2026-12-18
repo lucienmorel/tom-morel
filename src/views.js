@@ -469,9 +469,53 @@ function account({ user, csrf, error }) {
   </section>`;
 }
 
-function admin({ users, themes, books, csrf, me }) {
+const fmtWhen = ms => new Date(ms).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const fmtDur = min => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}`);
+const fmtDay = d => new Date(`${d}T12:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+const nf = n => Number(n || 0).toLocaleString('fr-FR');
+
+// Licence CC BY 4.0 de DB-IP : mention obligatoire
+const dbipCredit = geo => (geo && /DB-IP/.test(geo.source) ? ' <a href="https://db-ip.com" rel="noopener">IP Geolocation by DB-IP</a>' : '');
+
+function revalidateForm(u, csrf, hasAlerts) {
+  return `<form method="post" action="/admin/comptes/${u.id}/revalider" class="revalider">
+    ${csrfField(csrf)}
+    ${hasAlerts ? '<label class="check"><input type="checkbox" name="lieux" value="1"> Ces deux lieux sont normaux pour ce membre (ne plus alerter)</label>' : ''}
+    <label class="check"><input type="checkbox" name="code" value="1"> Générer un nouveau code (partage avéré)</label>
+    <button class="btn" type="submit">Revalider le compte</button>
+  </form>`;
+}
+
+function alertsTable(alerts, { withUser = false } = {}) {
+  return `<table class="table">
+    <thead><tr>${withUser ? '<th>Compte</th>' : ''}<th>Détecté le</th><th>D’abord vu à</th><th>Puis à</th><th class="hide-m">Distance</th><th class="hide-m">Écart</th><th>Suite</th></tr></thead>
+    <tbody>${alerts.map(a => `<tr>
+      ${withUser ? `<td><a href="/admin/comptes/${a.user_id}">${e(a.username)}</a></td>` : ''}
+      <td>${fmtWhen(a.at)}</td>
+      <td>${e(a.from_place)}</td>
+      <td>${e(a.to_place)}</td>
+      <td class="hide-m">${nf(a.km)} km</td>
+      <td class="hide-m">${fmtDur(a.minutes)}</td>
+      <td>${e(a.action)}${a.resolved_at ? `<br><span class="small muted">levé par ${e(a.resolved_by)} le ${fmtWhen(a.resolved_at)}</span>` : ''}</td>
+    </tr>`).join('')}</tbody>
+  </table>`;
+}
+
+function admin({ users, themes, books, alerts = [], geo, csrf, me }) {
+  const suspended = users.filter(u => u.suspended_at);
   return `
   <h1>Administration</h1>
+
+  ${suspended.length || alerts.length ? `<section class="alert-box">
+    <h2 class="sec">Partage de codes : à examiner</h2>
+    ${suspended.length ? `<p>${suspended.length > 1 ? 'Comptes suspendus' : 'Compte suspendu'} : ${suspended.map(u => `<a href="/admin/comptes/${u.id}"><strong>${e(u.username)}</strong></a>`).join(', ')}. Ouvrez la fiche du compte pour voir les lieux et le revalider.</p>` : ''}
+    ${alerts.length ? alertsTable(alerts, { withUser: true }) : ''}
+  </section>` : ''}
+
+  <section>
+    <h2 class="sec">Statistiques de visites</h2>
+    <p>Pages vues, visiteurs par jour, rubriques et fiches les plus consultées, activité de chaque membre. <a href="/admin/statistiques">Voir les statistiques →</a></p>
+  </section>
 
   <section>
     <h2 class="sec">Règle du cercle</h2>
@@ -491,11 +535,12 @@ function admin({ users, themes, books, csrf, me }) {
       <label class="check"><input type="checkbox" name="is_admin" value="1"> Administrateur</label>
       <button class="btn" type="submit">Créer le compte</button>
     </form>
-    <p class="hint">Un code d’accès est généré automatiquement et affiché une seule fois.</p>
+    <p class="hint">Un code d’accès est généré automatiquement et affiché une seule fois. Cliquez sur un identifiant pour voir ses connexions, ses lieux et le suspendre ou le revalider.</p>
+    <p class="hint">Détection du partage de codes : ${geo && geo.active ? 'active' : '<strong>inactive</strong>'}, géolocalisation : ${e(geo ? geo.source : '?')}.${dbipCredit(geo)}</p>
     <table class="table">
       <thead><tr><th>Identifiant</th><th class="hide-m">Créé le</th><th>Fiches</th><th></th></tr></thead>
       <tbody>${users.map(u => `<tr>
-        <td>${e(u.username)}${u.is_admin ? ' <span class="tag">admin</span>' : ''}</td>
+        <td><a href="/admin/comptes/${u.id}">${e(u.username)}</a>${u.is_admin ? ' <span class="tag">admin</span>' : ''}${u.suspended_at ? ' <span class="tag tag-danger">suspendu</span>' : ''}${u.geo_exempt ? ' <span class="tag">exempté</span>' : ''}</td>
         <td class="hide-m">${fmtDate(u.created_at)}</td>
         <td>${u.n}</td>
         <td class="r"><div class="row-actions">
@@ -533,6 +578,139 @@ function admin({ users, themes, books, csrf, me }) {
   </section>`;
 }
 
+function barChart(series) {
+  // Une seule série : barres simples, info-bulle native au survol (pas de script, compatible CSP)
+  const W = 720, H = 180, pad = { l: 34, r: 4, t: 10, b: 24 };
+  const max = Math.max(1, ...series.map(d => d.views));
+  const step = Math.pow(10, Math.floor(Math.log10(max)));
+  const top = Math.ceil(max / step) * step;
+  const iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
+  const bw = iw / series.length;
+  const y = v => pad.t + ih - (v / top) * ih;
+  const ticks = Number.isInteger(top / 2) ? [0, top / 2, top] : [0, top];
+  const every = Math.ceil(series.length / 8);
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Pages vues par jour">
+    ${ticks.map(t => `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(t)}" y2="${y(t)}" class="grid"/><text x="${pad.l - 6}" y="${y(t) + 4}" text-anchor="end" class="axis">${nf(t)}</text>`).join('')}
+    ${series.map((d, i) => {
+      const h = Math.max(0, ih - (y(d.views) - pad.t));
+      const x = pad.l + i * bw;
+      return `<g class="bar"><title>${fmtDay(d.day)} : ${plural(d.views, 'page vue', 'pages vues')}, ${plural(d.visitors, 'visiteur')}, ${plural(d.logins, 'connexion')}</title>
+        <rect x="${x}" y="${pad.t}" width="${bw}" height="${ih}" class="hit"/>
+        ${h > 0 ? `<rect x="${x + 1}" y="${y(d.views)}" width="${Math.max(1, bw - 2)}" height="${h}" rx="${Math.min(3, bw / 4)}" class="fill"/>` : ''}
+        ${i % every === 0 ? `<text x="${x + bw / 2}" y="${H - 6}" text-anchor="middle" class="axis">${fmtDay(d.day)}</text>` : ''}</g>`;
+    }).join('')}
+  </svg>`;
+}
+
+function adminStats({ days, series, summary, topSections, topBooks, members }) {
+  const maxSec = Math.max(1, ...topSections.map(s => s.n));
+  const range = [7, 30, 90].map(n => n === days ? `<strong>${n} jours</strong>` : `<a href="/admin/statistiques?jours=${n}">${n} jours</a>`).join(' · ');
+  return `
+  <p class="small"><a href="/admin">← Administration</a></p>
+  <h1>Statistiques de visites</h1>
+  <p class="lede">Pages consultées par les membres connectés (images et appels internes exclus). Période : ${range}</p>
+
+  <section class="kpis">
+    <div><span class="kpi">${nf(summary.today.views)}</span><span class="kpi-l">pages vues aujourd’hui<br>${plural(summary.today.visitors, 'visiteur')}</span></div>
+    <div><span class="kpi">${nf(summary.week.views)}</span><span class="kpi-l">sur 7 jours<br>${plural(summary.week.visitors, 'visiteur')}</span></div>
+    <div><span class="kpi">${nf(summary.month.views)}</span><span class="kpi-l">sur ${days} jours<br>${plural(summary.month.visitors, 'visiteur')}</span></div>
+    <div><span class="kpi">${nf(summary.loginsMonth)}</span><span class="kpi-l">connexions<br>sur ${days} jours</span></div>
+  </section>
+  ${summary.allTime.first ? `<p class="hint">${nf(summary.allTime.views)} pages vues au total depuis le ${fmtDate(summary.allTime.first)}.</p>` : ''}
+
+  <section>
+    <h2 class="sec">Pages vues par jour</h2>
+    ${barChart(series)}
+    <details><summary>Voir le tableau</summary>
+      <table class="table"><thead><tr><th>Jour</th><th>Pages vues</th><th>Visiteurs</th><th>Connexions</th></tr></thead>
+      <tbody>${series.slice().reverse().map(d => `<tr><td>${fmtDay(d.day)}</td><td>${nf(d.views)}</td><td>${d.visitors}</td><td>${d.logins}</td></tr>`).join('')}</tbody></table>
+    </details>
+  </section>
+
+  <section>
+    <h2 class="sec">Membres</h2>
+    <p class="hint">« Lieux » : villes distinctes d’où le compte s’est connecté sur la période. Un nombre élevé peut signaler un code prêté.</p>
+    <table class="table">
+      <thead><tr><th>Membre</th><th>Pages vues</th><th class="hide-m">Jours actifs</th><th class="hide-m">Connexions</th><th>Lieux</th><th class="hide-m">Adresses IP</th><th class="hide-m">Dernière visite</th></tr></thead>
+      <tbody>${members.map(m => `<tr>
+        <td><a href="/admin/comptes/${m.id}">${e(m.username)}</a>${m.suspended_at ? ' <span class="tag tag-danger">suspendu</span>' : ''}</td>
+        <td>${nf(m.views)}</td>
+        <td class="hide-m">${m.active_days}</td>
+        <td class="hide-m">${m.logins}</td>
+        <td>${m.places}</td>
+        <td class="hide-m">${m.ips}</td>
+        <td class="hide-m">${m.last_day ? fmtDay(m.last_day) : '—'}</td>
+      </tr>`).join('')}</tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2 class="sec">Rubriques les plus vues</h2>
+    ${topSections.length ? `<table class="table"><tbody>${topSections.map(s => `<tr>
+      <td>${e(s.name)}</td><td class="bar-cell"><progress max="${maxSec}" value="${s.n}">${s.n}</progress></td><td class="r">${nf(s.n)}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">Aucune visite sur la période.</p>'}
+  </section>
+
+  <section>
+    <h2 class="sec">Fiches les plus consultées</h2>
+    ${topBooks.length ? `<table class="table"><thead><tr><th>Fiche</th><th>Consultations</th><th class="hide-m">Lecteurs</th></tr></thead><tbody>${topBooks.map(b => `<tr>
+      <td><a href="/livres/${b.id}">${e(b.title)}</a> <span class="it muted">${e(b.author)}</span></td><td>${nf(b.n)}</td><td class="hide-m">${b.readers}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">Aucune fiche consultée sur la période.</p>'}
+  </section>`;
+}
+
+function adminUser({ u, ips, logins, alerts, places, geo, csrf, me }) {
+  const open = alerts.filter(a => !a.resolved_at);
+  return `
+  <p class="small"><a href="/admin">← Administration</a></p>
+  <h1>${e(u.username)}${u.is_admin ? ' <span class="tag">admin</span>' : ''}${u.suspended_at ? ' <span class="tag tag-danger">suspendu</span>' : ''}</h1>
+
+  ${u.suspended_at ? `<section class="alert-box">
+    <h2 class="sec">Compte suspendu</h2>
+    <p>Depuis le ${fmtDate(u.suspended_at)}. ${e(u.suspended_reason || '')}</p>
+    <p class="hint">Si le membre voyageait, utilise un VPN ou si son téléphone est localisé loin de chez lui, revalidez simplement. Si le code a été prêté, revalidez avec un nouveau code et transmettez-le au seul titulaire.</p>
+    ${revalidateForm(u, csrf, open.length > 0)}
+  </section>` : open.length ? `<section class="alert-box">
+    <h2 class="sec">Alerte non traitée</h2>
+    ${revalidateForm(u, csrf, true)}
+  </section>` : ''}
+
+  <section>
+    <h2 class="sec">Vérification du partage de code</h2>
+    <p>${u.geo_exempt ? 'Ce membre est <strong>exempté</strong> : les déplacements impossibles sont signalés mais le compte n’est pas suspendu.' : u.is_admin ? 'Les administrateurs ne sont jamais suspendus automatiquement (alertes seulement).' : 'Le compte est suspendu automatiquement en cas de déplacement impossible.'}</p>
+    <div class="row-actions inl">
+      <form method="post" action="/admin/comptes/${u.id}/exemption">${csrfField(csrf)}<input type="hidden" name="exempt" value="${u.geo_exempt ? '0' : '1'}"><button class="linklike">${u.geo_exempt ? 'Retirer l’exemption' : 'Exempter (VPN, déplacements fréquents)'}</button></form>
+      ${!u.suspended_at && u.id !== me.id ? `<form method="post" action="/admin/comptes/${u.id}/suspendre" data-confirm="Suspendre ${e(u.username)} ?">${csrfField(csrf)}<button class="linklike danger">Suspendre maintenant</button></form>` : ''}
+    </div>
+    ${places.length ? `<p class="hint">Lieux déclarés normaux (et leurs environs, 150 km) : ${places.map(e).join(' ; ')}.</p>` : ''}
+    <p class="hint">Géolocalisation : ${e(geo.source)}.${dbipCredit(geo)}</p>
+  </section>
+
+  <section>
+    <h2 class="sec">Alertes</h2>
+    ${alerts.length ? alertsTable(alerts) : '<p class="empty">Aucune alerte.</p>'}
+  </section>
+
+  <section>
+    <h2 class="sec">Adresses et lieux (90 derniers jours)</h2>
+    ${ips.length ? `<table class="table">
+      <thead><tr><th>Lieu estimé</th><th class="hide-m">Adresse</th><th>Dernière visite</th><th class="hide-m">Première</th></tr></thead>
+      <tbody>${ips.map(i => `<tr>
+        <td>${i.lat != null ? e([i.city, i.country].filter(Boolean).join(', ') || '—') : '<span class="muted">inconnu</span>'}</td>
+        <td class="hide-m"><code class="ip">${e(i.ip)}</code></td>
+        <td>${fmtWhen(i.last_seen)}</td>
+        <td class="hide-m">${fmtWhen(i.first_seen)}</td>
+      </tr>`).join('')}</tbody>
+    </table>` : '<p class="empty">Aucune visite enregistrée.</p>'}
+  </section>
+
+  <section>
+    <h2 class="sec">Dernières connexions</h2>
+    ${logins.length ? `<table class="table">
+      <thead><tr><th>Date</th><th>Lieu estimé</th><th class="hide-m">Adresse</th></tr></thead>
+      <tbody>${logins.map(l => `<tr><td>${fmtWhen(l.at)}</td><td>${e(l.place || '—')}</td><td class="hide-m"><code class="ip">${e(l.ip)}</code></td></tr>`).join('')}</tbody>
+    </table>` : '<p class="empty">Aucune connexion enregistrée.</p>'}
+  </section>`;
+}
+
 const message = (title, text) => `<section class="narrow msg"><h1>${e(title)}</h1><p class="lede">${e(text)}</p><p><a class="btn ghost" href="/">Retour à l’accueil</a></p></section>`;
 
-module.exports = { layout, login, home, library, bookDetail, bookForm, citations, citationForm, discouraged, discouragedForm, ruleForm, textsForm, schedules, downloads, account, admin, message };
+module.exports = { layout, login, home, library, bookDetail, bookForm, citations, citationForm, discouraged, discouragedForm, ruleForm, textsForm, schedules, downloads, account, admin, adminStats, adminUser, message };

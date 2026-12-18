@@ -111,6 +111,18 @@ Le site répond sur `https://cabinet.ton-domaine.fr`. Rien n'est ouvert sur la b
 sudo systemctl status cloudflared
 ```
 
+### Position des visiteurs (détection du partage des codes)
+
+Sur le Pi, c'est Cloudflare qui donne la position de chaque visiteur (pas besoin de base locale) :
+
+1. Tableau de bord Cloudflare → ton domaine → **Rules → Settings** (ou *Transform Rules →
+   Managed Transforms*) → activer **Add visitor location headers**.
+2. Sur le Pi, dans `/opt/cabinet-lecture/.env`, ajouter la ligne `GEO_CLOUDFLARE=1`, puis
+   `sudo systemctl restart cabinet-lecture`.
+3. Après une visite, Administration → Comptes doit indiquer « géolocalisation : en-têtes
+   Cloudflare, position reçue pour la dernière fois le… ». Si c'est écrit « aucune position
+   reçue », l'étape 1 n'est pas active.
+
 ## 6. Mises à jour ensuite
 
 Après un `git push` depuis Windows :
