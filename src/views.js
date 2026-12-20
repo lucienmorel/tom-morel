@@ -17,13 +17,20 @@ const NAV = [
   ['/telechargements', 'Téléchargements', 'dl'],
 ];
 
+// À changer quand style.css ou menu.js change : force les navigateurs à recharger
+// (ces fichiers sont mis en cache 7 jours).
+const ASSETS_V = '20261220';
+
 const csrfField = csrf => `<input type="hidden" name="_csrf" value="${e(csrf)}">`;
 
 function layout({ title, body, user, csrf, active, flash }) {
   const links = NAV.map(([href, label, key]) =>
     `<a href="${href}"${active === key ? ' class="on" aria-current="page"' : ''}>${label}</a>`).join('');
   const nav = user ? `
-    <nav class="nav" aria-label="Navigation principale">
+    <button class="burger" type="button" aria-expanded="false" aria-controls="nav-main" hidden>
+      <span class="burger-box" aria-hidden="true"><i></i><i></i><i></i></span><span class="burger-label">Menu</span>
+    </button>
+    <nav class="nav" id="nav-main" aria-label="Navigation principale">
       ${links}
       ${user.is_admin ? `<a href="/admin"${active === 'admin' ? ' class="on"' : ''}>Administration</a>` : ''}
       <span class="sep" aria-hidden="true"></span>
@@ -43,8 +50,9 @@ function layout({ title, body, user, csrf, active, flash }) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title ? e(title) + ' — ' : ''}${e(SITE_NAME)}</title>
 <link rel="preload" href="/static/fonts/eb-garamond-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/style.css?v=${ASSETS_V}">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script src="/static/menu.js?v=${ASSETS_V}"></script>
 </head>
 <body>
 <header class="site">

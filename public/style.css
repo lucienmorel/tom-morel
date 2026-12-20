@@ -57,6 +57,22 @@ header.site { border-bottom: 3px double var(--navy); }
 .linklike.danger, .danger { color: var(--danger); }
 form.inline { display: inline; margin: 0; }
 
+/* ---------- Menu burger (petits écrans) ---------- */
+.burger {
+  display: none; align-items: center; gap: 10px; margin: 0; padding: 8px 12px; min-height: 44px;
+  background: #fff; color: var(--navy); border: 1px solid var(--navy); border-radius: 0; cursor: pointer;
+  font-family: inherit; font-size: 17px; font-variant: small-caps; letter-spacing: .08em; line-height: 1;
+}
+.burger:hover { background: var(--paper); }
+.burger-box { position: relative; width: 20px; height: 14px; display: inline-block; }
+.burger-box i { position: absolute; left: 0; width: 100%; height: 1.5px; background: currentColor; transition: transform .2s ease, opacity .2s ease, top .2s ease; }
+.burger-box i:nth-child(1) { top: 0; }
+.burger-box i:nth-child(2) { top: 6px; }
+.burger-box i:nth-child(3) { top: 12px; }
+.nav-open .burger-box i:nth-child(1) { top: 6px; transform: rotate(45deg); }
+.nav-open .burger-box i:nth-child(2) { opacity: 0; }
+.nav-open .burger-box i:nth-child(3) { top: 6px; transform: rotate(-45deg); }
+
 /* ---------- Typographie ---------- */
 h1 { font-weight: 400; font-size: 46px; line-height: 1.08; color: var(--navy); margin: 52px 0 14px; letter-spacing: -.005em; }
 h2.sec {
@@ -308,6 +324,24 @@ footer.site .wrap { display: flex; align-items: center; gap: 12px; font-variant:
 @media (max-width: 860px) {
   .filters { grid-template-columns: 1fr 1fr; }
   .filters > div:first-child { grid-column: 1 / -1; }
+
+  /* Menu burger : la navigation se replie sous le bouton */
+  .js .burger { display: inline-flex; }
+  .js .head { flex-wrap: wrap; row-gap: 0; }
+  .js .nav { display: none; }
+  .js .nav-open .nav {
+    display: flex; flex-direction: column; align-items: stretch; gap: 0;
+    width: 100%; margin-top: 14px; border-top: 1px solid var(--navy);
+  }
+  .js .nav-open .nav a, .js .nav-open .nav .linklike {
+    display: block; width: 100%; text-align: left; font-size: 19px;
+    padding: 12px 4px 12px 14px; border: 0; border-bottom: 1px solid var(--rule); border-left: 3px solid transparent;
+  }
+  .js .nav-open .nav a.on { border-left-color: var(--navy); background: var(--paper); }
+  .js .nav-open .nav a:hover, .js .nav-open .nav .linklike:hover { background: var(--paper); }
+  .js .nav-open .nav .sep { display: block; width: 100%; height: 0; background: none; border-top: 3px double var(--navy); margin-top: -1px; }
+  .js .nav-open .nav form.inline { display: block; }
+  .js .nav-open .nav .linklike { color: var(--muted); }
 }
 @media (max-width: 720px) {
   body { font-size: 18px; }
@@ -338,4 +372,41 @@ footer.site .wrap { display: flex; align-items: center; gap: 12px; font-variant:
   .cover-line { grid-template-columns: 90px 1fr; gap: 16px; }
   .cover-preview { width: 90px; }
   .prose p { text-align: left; }
+
+  /* Confort au doigt et lisibilité */
+  .brand { gap: 10px; min-width: 0; }
+  .mono { width: 38px; height: 38px; font-size: 17px; }
+  .name { font-size: 20px; }
+  h2.sec { margin: 40px 0 18px; }
+  .hero .actions .btn { flex: 1 1 100%; text-align: center; }
+  .btn { padding: 11px 20px 12px; }
+  .book-form .actions .btn { flex: 1 1 auto; text-align: center; }
+  .chips { gap: 8px; }
+  .chips a { padding: 5px 12px; }
+  .filters .f-btn .btn { width: 100%; }
+  .isbn-line { grid-template-columns: 1fr; }
+  .isbn-line .btn { width: 100%; }
+  .book-side { max-width: 200px; margin: 0 auto; }
+  .book-author { font-size: 22px; }
+  blockquote { padding-left: 16px; }
+  blockquote p { font-size: 20px; }
+  .panel { padding: 0 16px; }
+  .dl { padding: 22px 20px 24px; }
+  .dl-t { font-size: 24px; padding-right: 56px; }
+  .dl::after { top: 20px; right: 18px; }
+  .sec-link { float: none; display: inline-block; margin-left: 10px; }
+  .login { margin-top: 40px; }
+  .flash code { display: inline-block; margin-top: 4px; }
+
+  /* Tableaux d'administration : défilement horizontal plutôt que débordement */
+  .table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; font-size: 17px; }
+  .table td, .table th { padding-right: 14px; }
+  .alert-box { padding: 4px 14px 14px; }
+}
+@media (max-width: 400px) {
+  .name { font-size: 18px; letter-spacing: .06em; }
+  .burger-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .burger { padding: 8px 11px; }
+  .books { gap: 28px 14px; }
+  h1, .book-title { font-size: 32px; }
 }
